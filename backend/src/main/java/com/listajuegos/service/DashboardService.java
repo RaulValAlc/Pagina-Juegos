@@ -2,67 +2,60 @@ package com.listajuegos.service;
 
 import com.listajuegos.dto.DashboardResponse;
 import com.listajuegos.dto.GameResponse;
-import com.listajuegos.dto.WishlistResponse;
 import com.listajuegos.enums.GameStatus;
-import com.listajuegos.repository.GameRepository;
-import com.listajuegos.repository.WishlistRepository;
+import com.listajuegos.repository.LibraryEntryRepository;
+import com.listajuegos.repository.WishlistItemRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.stream.Collectors;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
 public class DashboardService {
 
-    private final GameRepository gameRepository;
-    private final WishlistRepository wishlistRepository;
+    private final LibraryEntryRepository libraryRepository;
+    private final WishlistItemRepository wishlistRepository;
+    private final WishlistService wishlistService;
+    private final NotificationService notificationService;
 
+    @Transactional(readOnly = true)
     public DashboardResponse getDashboard(Long userId) {
-        long totalGames = gameRepository.countByUserId(userId);
-        long playedGames = gameRepository.countByUserIdAndStatus(userId, GameStatus.PLAYED);
-        long pendingGames = gameRepository.countByUserIdAndStatus(userId, GameStatus.PENDING);
-        long wishedGames = gameRepository.countByUserIdAndStatus(userId, GameStatus.WISHED);
-        long purchasedGames = gameRepository.countByUserIdAndStatus(userId, GameStatus.PURCHASED);
-        long abandonedGames = gameRepository.countByUserIdAndStatus(userId, GameStatus.ABANDONED);
+        // Un único GROUP BY en lugar de una consulta COUNT por estado.
+        Map<GameStatus, Long> counts = new EnumMap<>(GameStatus.class);
+        for (GameStatus s : GameStatus.values()) {
+            counts.put(s, 0L);
+        }
+        for (Object[] row : libraryRepository.countByStatus(userId)) {
+            counts.put((GameStatus) row[0], ((Number) row[1]).longValue());
+        }
+        long total = counts.values().stream().mapToLong(Long::longValue).sum();
+        Map<String, Long> statusCounts = new LinkedHashMap<>();
+        counts.forEach((k, v) -> statusCounts.put(k.name(), v));
 
-        List<GameResponse> recentGames = gameRepository
-                .findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, 5))
-                .stream()
-                .map(g -> GameResponse.builder()
-                        .id(g.getId()).name(g.getName()).coverUrl(g.getCoverUrl())
-                        .status(g.getStatus()).personalRating(g.getPersonalRating())
-                        .createdAt(g.getCreatedAt()).build())
-                .collect(Collectors.toList());
+        List<GameResponse> recent = libraryRepository.findRecent(userId, PageRequest.of(0, 6))
+                .stream().map(Mappers::toGameSummary).toList();
+        List<GameResponse> topRated = libraryRepository.findTopRated(userId, PageRequest.of(0, 6))
+                .stream().map(Mappers::toGameSummary).toList();
 
-        List<GameResponse> topRated = gameRepository
-                .findTopRatedByUserId(userId, PageRequest.of(0, 5))
-                .stream()
-                .map(g -> GameResponse.builder()
-                        .id(g.getId()).name(g.getName()).coverUrl(g.getCoverUrl())
-                        .status(g.getStatus()).personalRating(g.getPersonalRating())
-                        .build())
-                .collect(Collectors.toList());
-
-        List<WishlistResponse> wishlistItems = wishlistRepository.findByUserId(userId)
-                .stream()
-                .map(w -> WishlistResponse.builder()
-                        .id(w.getId()).name(w.getName()).coverUrl(w.getCoverUrl())
-                        .steamPrice(w.getSteamPrice()).enebaPrice(w.getEnebaPrice())
-                        .onSale(w.getOnSale()).build())
-                .collect(Collectors.toList());
-
-        return DashboardResponse.builder()
-                .totalGames(totalGames)
-                .playedGames(playedGames)
-                .pendingGames(pendingGames)
-                .wishedGames(wishedGames)
-                .purchasedGames(purchasedGames)
-                .abandonedGames(abandonedGames)
-                .recentGames(recentGames)
-                .topRated(topRated)
-                .wishlistItems(wishlistItems)
-                .build();
+        return new DashboardResponse(
+                total,
+                counts.get(GameStatus.PLAYING),
+                counts.get(GameStatus.PLAYED),
+                counts.get(GameStatus.PENDING),
+                counts.get(GameStatus.WISHED),
+                counts.get(GameStatus.PURCHASED),
+                counts.get(GameStatus.ABANDONED),
+                statusCounts,
+                wishlistRepository.countByUserId(userId),
+                notificationService.unreadCount(userId),
+                recent,
+                topRated,
+                wishlistService.featuredDeals(userId, 6));
     }
 }

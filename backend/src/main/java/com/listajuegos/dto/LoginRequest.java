@@ -1,13 +1,11 @@
 package com.listajuegos.dto;
 
 import jakarta.validation.constraints.NotBlank;
-import lombok.Data;
+import jakarta.validation.constraints.Size;
 
-@Data
-public class LoginRequest {
-    @NotBlank
-    private String username;
-
-    @NotBlank
-    private String password;
+/** {@code username} admite el nombre de usuario o el email. */
+public record LoginRequest(
+        @NotBlank(message = "Introduce tu usuario o email") @Size(max = 100) String username,
+        @NotBlank(message = "Introduce tu contraseña") @Size(max = 200) String password
+) {
 }

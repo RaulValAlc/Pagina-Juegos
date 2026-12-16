@@ -1,0 +1,40 @@
+# Producción con HTTPS automático (Let's Encrypt) mediante Caddy.
+# Uso: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Requiere DOMAIN y ACME_EMAIL en .env y que el DNS del dominio apunte al servidor (puertos 80 y 443 abiertos).
+services:
+  frontend:
+    ports: !reset []
+    expose:
+      - "80"
+
+  backend:
+    environment:
+      AUTH_COOKIE_SECURE: "true"
+      SWAGGER_ENABLED: "false"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      frontend:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN:?Define DOMAIN en .env}
+      ACME_EMAIL: ${ACME_EMAIL:?Define ACME_EMAIL en .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  caddy_data:
+  caddy_config:

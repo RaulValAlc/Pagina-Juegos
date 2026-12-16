@@ -1,16 +1,14 @@
 package com.listajuegos.dto;
 
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import lombok.Data;
+import jakarta.validation.constraints.Size;
 
-@Data
-public class RankingRequest {
-    @NotBlank
-    private String listName;
-
-    @NotNull
-    private Long gameId;
-
-    private Integer position;
+/** {@code gameId} es el id del juego en la biblioteca del usuario. */
+public record RankingRequest(
+        @NotBlank(message = "El nombre de la lista es obligatorio") @Size(max = 100) String listName,
+        @NotNull(message = "Selecciona un juego") Long gameId,
+        @Min(value = 1, message = "La posición mínima es 1") Integer position
+) {
 }

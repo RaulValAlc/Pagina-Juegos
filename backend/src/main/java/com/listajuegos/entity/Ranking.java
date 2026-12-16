@@ -1,6 +1,8 @@
 package com.listajuegos.entity;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
 import lombok.*;
 
 @Entity
@@ -15,14 +17,15 @@ public class Ranking {
     @Column(name = "list_name", nullable = false, length = 100)
     private String listName;
 
-    @Column(name = "position", nullable = false)
+    @Column(nullable = false)
     private Integer position;
 
-    @ManyToOne(fetch = FetchType.LAZY)
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "game_id", nullable = false)
-    private Game game;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "library_entry_id", nullable = false)
+    @OnDelete(action = OnDeleteAction.CASCADE)
+    private LibraryEntry libraryEntry;
 }

@@ -1,86 +1,58 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
+import { AlertTriangle, Clock } from 'lucide-react'
+import AuthLayout from '../components/layout/AuthLayout'
+import PasswordInput from '../components/ui/PasswordInput'
+import Spinner from '../components/ui/Spinner'
 import { useAuth } from '../context/AuthContext'
+import { getErrorMessage } from '../lib/errors'
 
 export default function Login() {
+  const { login, sessionExpired, clearExpired } = useAuth()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(false)
-  const { login } = useAuth()
-  const navigate = useNavigate()
+  const [error, setError] = useState(null)
+  const [busy, setBusy] = useState(false)
 
-  const handleSubmit = async e => {
+  const submit = async e => {
     e.preventDefault()
-    setLoading(true)
-    setError('')
+    if (!username.trim() || !password) {
+      setError('Introduce tu usuario o email y tu contraseña')
+      return
+    }
+    setBusy(true)
+    setError(null)
     try {
-      await login(username, password)
-      navigate('/')
+      await login(username.trim(), password)
+      clearExpired()
+      // La redirección la hace PublicOnlyRoute al detectar la sesión.
     } catch (err) {
-      setError(err.response?.data?.message || 'Error al iniciar sesión')
-    } finally {
-      setLoading(false)
+      setError(getErrorMessage(err, 'No se ha podido iniciar sesión'))
+      setBusy(false)
     }
   }
 
   return (
-    <div className="auth-page">
-      <div className="auth-card">
-        <div className="auth-header">
-          <span className="logo-icon">&#9733;</span>
-          <h1>ListaJuegos</h1>
-          <p>Inicia sesión para continuar</p>
+    <AuthLayout>
+      <h1>Iniciar sesión</h1>
+      <p className="lead">Bienvenido de nuevo. Accede a tu biblioteca.</p>
+      {sessionExpired && !error && (
+        <div className="alert alert-warning" style={{ marginBottom: 16 }}><Clock size={18} /> Tu sesión ha caducado. Vuelve a iniciar sesión.</div>
+      )}
+      {error && <div className="alert alert-error" role="alert" style={{ marginBottom: 16 }}><AlertTriangle size={18} /> {error}</div>}
+      <form onSubmit={submit} noValidate>
+        <div className="field">
+          <label htmlFor="username">Usuario o email</label>
+          <input id="username" className="input" value={username} onChange={e => setUsername(e.target.value)}
+            autoComplete="username" autoFocus maxLength={254} required />
         </div>
-        <form onSubmit={handleSubmit} className="auth-form" autoComplete="on">
-          {error && <div className="alert alert-error">{error}</div>}
-          <div className="input-group">
-            <label className="input-label" htmlFor="login-user">Usuario</label>
-            <input
-              id="login-user"
-              className="input"
-              type="text"
-              placeholder="Tu nombre de usuario"
-              value={username}
-              onChange={e => setUsername(e.target.value)}
-              autoFocus
-              required
-            />
-          </div>
-          <div className="input-group">
-            <label className="input-label" htmlFor="login-pass">Contraseña</label>
-            <div className="password-wrapper">
-              <input
-                id="login-pass"
-                className="input password-input"
-                type={showPassword ? 'text' : 'password'}
-                placeholder="Tu contraseña"
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                required
-                autoComplete="current-password"
-              />
-              <button
-                type="button"
-                className="password-toggle"
-                onClick={() => setShowPassword(!showPassword)}
-                tabIndex={-1}
-                aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-              >
-                {showPassword ? '🙈' : '👁️'}
-              </button>
-            </div>
-          </div>
-          <button type="submit" className="btn btn-primary btn-block" disabled={loading}>
-            {loading ? <span className="btn-loader" /> : null}
-            {loading ? 'Iniciando sesión...' : 'Iniciar sesión'}
-          </button>
-        </form>
-        <p className="auth-footer">
-          No tienes cuenta? <Link to="/register">Regístrate</Link>
-        </p>
-      </div>
-    </div>
+        <div className="field">
+          <label htmlFor="password">Contraseña</label>
+          <PasswordInput id="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" />
+        </div>
+        <button className="btn btn-primary btn-lg btn-block" disabled={busy}>{busy && <Spinner size={18} />} Entrar</button>
+      </form>
+      <p className="auth-switch">¿No tienes cuenta? <Link to="/register">Regístrate</Link></p>
+    </AuthLayout>
   )
 }

@@ -1,10 +1,11 @@
 package com.listajuegos.controller;
 
 import com.listajuegos.dto.DashboardResponse;
+import com.listajuegos.security.AuthenticatedUser;
 import com.listajuegos.service.DashboardService;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -12,16 +13,13 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/dashboard")
 @RequiredArgsConstructor
+@Tag(name = "Dashboard")
 public class DashboardController {
 
     private final DashboardService dashboardService;
 
     @GetMapping
-    public ResponseEntity<DashboardResponse> getDashboard(Authentication auth) {
-        return ResponseEntity.ok(dashboardService.getDashboard(getUserId(auth)));
-    }
-
-    private Long getUserId(Authentication auth) {
-        return (Long) auth.getDetails();
+    public DashboardResponse get(@AuthenticationPrincipal AuthenticatedUser user) {
+        return dashboardService.getDashboard(user.id());
     }
 }

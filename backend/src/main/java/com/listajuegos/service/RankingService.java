@@ -2,101 +2,94 @@ package com.listajuegos.service;
 
 import com.listajuegos.dto.RankingRequest;
 import com.listajuegos.dto.RankingResponse;
-import com.listajuegos.entity.Game;
+import com.listajuegos.entity.LibraryEntry;
 import com.listajuegos.entity.Ranking;
-import com.listajuegos.entity.User;
 import com.listajuegos.exception.BadRequestException;
+import com.listajuegos.exception.ConflictException;
 import com.listajuegos.exception.ResourceNotFoundException;
-import com.listajuegos.repository.GameRepository;
 import com.listajuegos.repository.RankingRepository;
-import com.listajuegos.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 public class RankingService {
 
+    private static final int MAX_LIST_SIZE = 100;
+
     private final RankingRepository rankingRepository;
-    private final GameRepository gameRepository;
-    private final UserRepository userRepository;
+    private final GameService gameService;
 
-    public List<RankingResponse> getUserRankings(Long userId, String listName) {
-        List<Ranking> rankings;
-        if (listName != null && !listName.isEmpty()) {
-            rankings = rankingRepository.findByUserIdAndListNameOrderByPositionAsc(userId, listName);
-        } else {
-            rankings = rankingRepository.findByUserId(userId);
-        }
-        return rankings.stream().map(this::toRankingResponse).collect(Collectors.toList());
+    @Transactional(readOnly = true)
+    public List<RankingResponse> list(Long userId, String listName) {
+        List<Ranking> rankings = listName == null || listName.isBlank()
+                ? rankingRepository.findAllForUser(userId)
+                : rankingRepository.findList(userId, listName.trim());
+        return rankings.stream().map(Mappers::toRanking).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<String> listNames(Long userId) {
+        return rankingRepository.findListNames(userId);
     }
 
     @Transactional
-    public RankingResponse addToRanking(RankingRequest request, Long userId) {
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("User", userId));
-
-        Game game = gameRepository.findById(request.getGameId())
-                .orElseThrow(() -> new ResourceNotFoundException("Game", request.getGameId()));
-
-        if (!game.getUser().getId().equals(userId)) {
-            throw new ResourceNotFoundException("Game", request.getGameId());
+    public RankingResponse add(RankingRequest request, Long userId) {
+        String listName = request.listName().trim();
+        LibraryEntry entry = gameService.findOwned(request.gameId(), userId);
+        if (rankingRepository.existsByUserIdAndListNameAndLibraryEntryId(userId, listName, entry.getId())) {
+            throw new ConflictException("Este juego ya está en la lista «" + listName + "»");
         }
-
-        if (rankingRepository.findByUserIdAndListNameAndGameId(userId, request.getListName(), request.getGameId()).isPresent()) {
-            throw new BadRequestException("Game already in this ranking list");
+        List<Ranking> list = new ArrayList<>(rankingRepository.findList(userId, listName));
+        if (list.size() >= MAX_LIST_SIZE) {
+            throw new BadRequestException("Una lista puede tener como máximo " + MAX_LIST_SIZE + " juegos");
         }
-
-        int position = request.getPosition() != null ? request.getPosition() :
-                (int) rankingRepository.findByUserIdAndListNameOrderByPositionAsc(userId, request.getListName()).size() + 1;
-
+        int position = request.position() == null ? list.size() + 1 : Math.min(request.position(), list.size() + 1);
         Ranking ranking = Ranking.builder()
-                .listName(request.getListName())
+                .listName(listName)
                 .position(position)
-                .user(user)
-                .game(game)
+                .user(entry.getUser())
+                .libraryEntry(entry)
                 .build();
-
-        ranking = rankingRepository.save(ranking);
-        return toRankingResponse(ranking);
+        list.add(position - 1, ranking);
+        renumber(list);
+        rankingRepository.saveAll(list);
+        return Mappers.toRanking(ranking);
     }
 
     @Transactional
-    public void removeFromRanking(Long rankingId, Long userId) {
-        Ranking ranking = rankingRepository.findById(rankingId)
-                .orElseThrow(() -> new ResourceNotFoundException("Ranking", rankingId));
-
-        if (!ranking.getUser().getId().equals(userId)) {
-            throw new ResourceNotFoundException("Ranking", rankingId);
-        }
-
+    public void remove(Long rankingId, Long userId) {
+        Ranking ranking = findOwned(rankingId, userId);
+        List<Ranking> list = new ArrayList<>(rankingRepository.findList(userId, ranking.getListName()));
+        list.removeIf(r -> r.getId().equals(rankingId));
         rankingRepository.delete(ranking);
+        renumber(list);
     }
 
+    /** Mueve un juego a otra posición desplazando al resto (las posiciones quedan 1..n sin huecos). */
     @Transactional
-    public void reorderRanking(Long rankingId, int newPosition, Long userId) {
-        Ranking ranking = rankingRepository.findById(rankingId)
-                .orElseThrow(() -> new ResourceNotFoundException("Ranking", rankingId));
-
-        if (!ranking.getUser().getId().equals(userId)) {
-            throw new ResourceNotFoundException("Ranking", rankingId);
-        }
-
-        ranking.setPosition(newPosition);
-        rankingRepository.save(ranking);
+    public List<RankingResponse> reorder(Long rankingId, int newPosition, Long userId) {
+        Ranking ranking = findOwned(rankingId, userId);
+        List<Ranking> list = new ArrayList<>(rankingRepository.findList(userId, ranking.getListName()));
+        list.removeIf(r -> r.getId().equals(rankingId));
+        int index = Math.max(0, Math.min(newPosition - 1, list.size()));
+        list.add(index, ranking);
+        renumber(list);
+        return list.stream().map(Mappers::toRanking).toList();
     }
 
-    private RankingResponse toRankingResponse(Ranking ranking) {
-        return RankingResponse.builder()
-                .id(ranking.getId())
-                .listName(ranking.getListName())
-                .position(ranking.getPosition())
-                .gameId(ranking.getGame().getId())
-                .gameName(ranking.getGame().getName())
-                .coverUrl(ranking.getGame().getCoverUrl())
-                .build();
+    private Ranking findOwned(Long id, Long userId) {
+        return rankingRepository.findByIdAndUserId(id, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Elemento de ranking no encontrado"));
+    }
+
+    private static void renumber(List<Ranking> list) {
+        for (int i = 0; i < list.size(); i++) {
+            list.get(i).setPosition(i + 1);
+        }
     }
 }

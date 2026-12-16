@@ -2,19 +2,12 @@ import { Link } from 'react-router-dom'
 
 export default function NotFound() {
   return (
-    <div className="auth-page">
-      <div className="auth-card" style={{ textAlign: 'center' }}>
-        <div className="auth-header">
-          <span style={{ fontSize: 64, display: 'block', marginBottom: 8 }}>&#9733;</span>
-          <h1>404</h1>
-          <p>Página no encontrada</p>
-        </div>
-        <p className="text-muted" style={{ marginBottom: 24 }}>
-          La página que buscas no existe o ha sido movida.
-        </p>
-        <Link to="/" className="btn btn-primary" style={{ display: 'inline-flex' }}>
-          Volver al inicio
-        </Link>
+    <div className="not-found">
+      <div>
+        <div className="code">404</div>
+        <h1 style={{ fontSize: 22, marginTop: 8 }}>Página no encontrada</h1>
+        <p className="muted" style={{ margin: '8px 0 20px' }}>La página que buscas no existe o se ha movido.</p>
+        <Link to="/" className="btn btn-primary">Volver al inicio</Link>
       </div>
     </div>
   )

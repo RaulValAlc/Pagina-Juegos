@@ -1,13 +1,10 @@
 package com.listajuegos.dto;
 
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
+import java.time.OffsetDateTime;
 
-@Data @AllArgsConstructor @Builder
-public class AuthResponse {
-    private String token;
-    private String username;
-    private String email;
-    private Long userId;
+/**
+ * El navegador recibe el JWT en una cookie HttpOnly; {@code token} se incluye para clientes
+ * de la API (Swagger, scripts) que prefieran la cabecera Authorization.
+ */
+public record AuthResponse(UserResponse user, String token, OffsetDateTime expiresAt) {
 }

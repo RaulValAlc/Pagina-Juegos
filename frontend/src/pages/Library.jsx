@@ -1,202 +1,212 @@
-import { useState, useEffect, useRef } from 'react'
-import api from '../api/axios'
-import GameCard from '../components/GameCard'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { Search, Library as LibraryIcon, Plus, X, ChevronLeft, ChevronRight, SlidersHorizontal } from 'lucide-react'
+import GameCard from '../components/games/GameCard'
+import ConfirmDialog from '../components/ui/ConfirmDialog'
+import EmptyState from '../components/ui/EmptyState'
+import { CardGridSkeleton } from '../components/ui/Skeleton'
+import { gamesApi } from '../api/endpoints'
+import useDebounce from '../hooks/useDebounce'
+import useLibraryActions from '../hooks/useLibraryActions'
+import { useAddGame } from '../context/AddGameContext'
+import { getErrorMessage } from '../lib/errors'
+import { LIBRARY_SORTS, STATUSES, STATUS_LABELS } from '../lib/constants'
 
-const statuses = ['ALL', 'PLAYED', 'PENDING', 'WISHED', 'PURCHASED', 'ABANDONED']
-const statusLabels = { ALL: 'Todas', PLAYED: 'Jugados', PENDING: 'Pendientes', WISHED: 'Deseados', PURCHASED: 'Comprados', ABANDONED: 'Abandonados' }
+const PAGE_SIZE = 24
 
 export default function Library() {
-  const [games, setGames] = useState([])
-  const [status, setStatus] = useState('ALL')
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(0)
-  const [totalPages, setTotalPages] = useState(0)
-  const [loading, setLoading] = useState(true)
-  const [showForm, setShowForm] = useState(false)
-  const [form, setForm] = useState({ name: '', genre: '', platform: '', coverUrl: '', status: 'PENDING' })
+  const [params, setParams] = useSearchParams()
+  const { openAddGame, revision } = useAddGame()
+  const [searchText, setSearchText] = useState(params.get('search') || '')
+  const search = useDebounce(searchText.trim(), 300)
+  const [filtersMeta, setFiltersMeta] = useState({ genres: [], platforms: [] })
+  const [data, setData] = useState(null)
+  const [error, setError] = useState(null)
+  const [reload, setReload] = useState(0)
+  const [showFilters, setShowFilters] = useState(false)
 
-  const [rawgQuery, setRawgQuery] = useState('')
-  const [rawgResults, setRawgResults] = useState([])
-  const [rawgLoading, setRawgLoading] = useState(false)
-  const [showRawgResults, setShowRawgResults] = useState(false)
-  const [rawgError, setRawgError] = useState('')
-  const rawgRef = useRef(null)
+  const statuses = useMemo(() => (params.get('status') ? params.get('status').split(',') : []), [params])
+  const genre = params.get('genre') || ''
+  const platform = params.get('platform') || ''
+  const minRating = params.get('minRating') || ''
+  const reviewed = params.get('reviewed') || ''
+  const sort = params.get('sort') || 'recent'
+  const page = Number(params.get('page') || 0)
+
+  const update = useCallback((changes, resetPage = true) => {
+    setParams(prev => {
+      const next = new URLSearchParams(prev)
+      Object.entries(changes).forEach(([k, v]) => (v === '' || v === null || v === undefined ? next.delete(k) : next.set(k, v)))
+      if (resetPage) next.delete('page')
+      return next
+    }, { replace: true })
+  }, [setParams])
 
   useEffect(() => {
-    loadGames()
-  }, [status, page, search])
+    if ((params.get('search') || '') !== search) update({ search })
+  }, [search]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    function handleClickOutside(e) {
-      if (rawgRef.current && !rawgRef.current.contains(e.target)) {
-        setShowRawgResults(false)
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [])
+    gamesApi.filters().then(setFiltersMeta).catch(() => {})
+  }, [revision, reload])
 
-  const loadGames = async () => {
-    setLoading(true)
-    try {
-      const params = { page, size: 12 }
-      if (status !== 'ALL') params.status = status
-      if (search) params.search = search
-      const { data } = await api.get('/games', { params })
-      setGames(data.content)
-      setTotalPages(data.totalPages)
-    } catch (err) {
-      console.error(err)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleAddGame = async e => {
-    e.preventDefault()
-    try {
-      await api.post('/games', form)
-      setShowForm(false)
-      setForm({ name: '', genre: '', platform: '', coverUrl: '', status: 'PENDING' })
-      loadGames()
-    } catch (err) {
-      console.error(err)
-    }
-  }
-
-  const searchRawg = async () => {
-    if (!rawgQuery.trim()) return
-    setRawgLoading(true)
-    setRawgError('')
-    setRawgResults([])
-    setShowRawgResults(true)
-    try {
-      const { data } = await api.get('/rawg/search', { params: { query: rawgQuery } })
-      setRawgResults(data)
-    } catch (err) {
-      setRawgError('Error al buscar en RAWG')
-      console.error(err)
-    } finally {
-      setRawgLoading(false)
-    }
-  }
-
-  const selectRawgGame = (game) => {
-    setForm({
-      name: game.name,
-      genre: game.genres,
-      platform: game.platforms ? game.platforms.split(', ')[0] : '',
-      coverUrl: game.coverUrl || '',
-      status: form.status,
-      developer: game.developers,
-      releaseDate: game.released,
-      globalRating: game.rating,
-      rawgId: game.rawgId,
+  useEffect(() => {
+    let active = true
+    setError(null)
+    setData(d => (d ? { ...d, refreshing: true } : null))
+    gamesApi.list({
+      status: statuses.join(',') || undefined,
+      search: params.get('search') || undefined,
+      genre: genre || undefined,
+      platform: platform || undefined,
+      minRating: minRating || undefined,
+      reviewed: reviewed || undefined,
+      sort,
+      page,
+      size: PAGE_SIZE
     })
-    setShowRawgResults(false)
-    setRawgQuery('')
+      .then(res => { if (active) setData(res) })
+      .catch(err => { if (active) { setError(getErrorMessage(err)); setData(null) } })
+    return () => { active = false }
+  }, [params, revision, reload]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const refresh = useCallback(() => setReload(r => r + 1), [])
+  const actions = useLibraryActions({ onChanged: refresh, onRemoved: refresh })
+
+  const toggleStatus = s => {
+    const next = statuses.includes(s) ? statuses.filter(x => x !== s) : [...statuses, s]
+    update({ status: next.join(',') })
   }
 
-  const handleRawgKeyDown = (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault()
-      searchRawg()
-    }
-  }
+  const activeFilters = statuses.length + (genre ? 1 : 0) + (platform ? 1 : 0) + (minRating ? 1 : 0) + (reviewed ? 1 : 0) + (search ? 1 : 0)
+  const clearAll = () => { setSearchText(''); setParams({ sort }, { replace: true }) }
+
+  const total = data?.page?.totalElements ?? 0
+  const totalPages = data?.page?.totalPages ?? 0
 
   return (
-    <div className="library-page">
+    <>
       <div className="page-header">
-        <h1 className="page-title">Biblioteca</h1>
-        <button className="btn btn-primary" onClick={() => setShowForm(!showForm)}>
-          {showForm ? 'Cancelar' : '+ Añadir juego'}
+        <div>
+          <h1>Biblioteca</h1>
+          <p>Todos tus juegos, con tu estado, puntuación y reseñas.</p>
+        </div>
+        <div className="page-actions">
+          <button className="btn btn-primary" onClick={() => openAddGame('library')}><Plus size={18} /> Añadir juego</button>
+        </div>
+      </div>
+
+      <div className="toolbar">
+        <div className="input-group grow">
+          <Search size={17} />
+          <input className="input" type="search" placeholder="Buscar en tu biblioteca…" value={searchText}
+            onChange={e => setSearchText(e.target.value)} aria-label="Buscar en tu biblioteca" maxLength={100} />
+        </div>
+        <select className="select" value={sort} onChange={e => update({ sort: e.target.value })} aria-label="Ordenar por">
+          {LIBRARY_SORTS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+        </select>
+        <button className="btn btn-secondary" onClick={() => setShowFilters(v => !v)} aria-expanded={showFilters}>
+          <SlidersHorizontal size={16} /> Filtros {activeFilters > 0 && <span className="badge badge-accent">{activeFilters}</span>}
         </button>
       </div>
 
-      {showForm && (
-        <form className="game-form" onSubmit={handleAddGame}>
-          <div className="rawg-search-wrapper" ref={rawgRef}>
-            <div className="rawg-search-row">
-              <input className="input" placeholder="Nombre del juego *" value={form.name}
-                onChange={e => { setForm({...form, name: e.target.value}); setRawgQuery(e.target.value) }}
-                onKeyDown={handleRawgKeyDown} required />
-              <button type="button" className="btn btn-primary btn-rawg-search"
-                onClick={searchRawg} disabled={rawgLoading || !rawgQuery.trim()}>
-                {rawgLoading ? <span className="btn-loader" /> : 'RAWG'}
-              </button>
-            </div>
-            {showRawgResults && (
-              <div className="rawg-results">
-                {rawgLoading && <div className="rawg-results-loading"><span className="spinner" /></div>}
-                {rawgError && <div className="rawg-results-error">{rawgError}</div>}
-                {!rawgLoading && !rawgError && rawgResults.length === 0 && (
-                  <div className="rawg-results-empty">Sin resultados</div>
-                )}
-                {!rawgLoading && rawgResults.map(game => (
-                  <div key={game.rawgId} className="rawg-result-item" onClick={() => selectRawgGame(game)}>
-                    <div className="rawg-result-cover">
-                      {game.coverUrl ? (
-                        <img src={game.coverUrl} alt={game.name} />
-                      ) : (
-                        <span>{game.name.charAt(0)}</span>
-                      )}
-                    </div>
-                    <div className="rawg-result-info">
-                      <div className="rawg-result-name">{game.name}</div>
-                      <div className="rawg-result-meta">
-                        {game.platforms && <span>{game.platforms}</span>}
-                        {game.released && <span>{game.released}</span>}
-                        {game.rating > 0 && <span className="rawg-result-rating">{game.rating.toFixed(1)}</span>}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-          <input className="input" placeholder="Género" value={form.genre} onChange={e => setForm({...form, genre: e.target.value})} />
-          <input className="input" placeholder="Plataforma" value={form.platform} onChange={e => setForm({...form, platform: e.target.value})} />
-          <input className="input" placeholder="URL de portada" value={form.coverUrl} onChange={e => setForm({...form, coverUrl: e.target.value})} />
-          <select className="input" value={form.status} onChange={e => setForm({...form, status: e.target.value})}>
-            {statuses.filter(s => s !== 'ALL').map(s => (
-              <option key={s} value={s}>{statusLabels[s]}</option>
-            ))}
-          </select>
-          <button type="submit" className="btn btn-primary">Guardar</button>
-        </form>
-      )}
-
-      <div className="filters">
-        <div className="status-tabs">
-          {statuses.map(s => (
-            <button key={s} className={`btn btn-sm ${status === s ? 'btn-primary' : 'btn-ghost'}`} onClick={() => { setStatus(s); setPage(0) }}>
-              {statusLabels[s]}
-            </button>
-          ))}
-        </div>
-        <input className="input search-input" placeholder="Buscar juegos..." value={search} onChange={e => { setSearch(e.target.value); setPage(0) }} />
+      <div className="chips" style={{ marginBottom: 14 }} role="group" aria-label="Filtrar por estado">
+        <button className="chip" aria-pressed={statuses.length === 0} onClick={() => update({ status: '' })}>Todos</button>
+        {STATUSES.map(s => (
+          <button key={s} className="chip" aria-pressed={statuses.includes(s)} onClick={() => toggleStatus(s)}>
+            {STATUS_LABELS[s]}
+          </button>
+        ))}
       </div>
 
-      {loading ? (
-        <div className="loading-screen"><div className="spinner" /></div>
-      ) : games.length === 0 ? (
-        <p className="text-muted">No hay juegos todavía</p>
-      ) : (
-        <>
-          <div className="games-grid">
-            {games.map(game => (
-              <GameCard key={game.id} game={game} onUpdate={loadGames} onDelete={() => loadGames()} />
-            ))}
-          </div>
-          {totalPages > 1 && (
-            <div className="pagination">
-              <button className="btn btn-sm" disabled={page === 0} onClick={() => setPage(p => p - 1)}>Anterior</button>
-              <span>Página {page + 1} de {totalPages}</span>
-              <button className="btn btn-sm" disabled={page >= totalPages - 1} onClick={() => setPage(p => p + 1)}>Siguiente</button>
+      {showFilters && (
+        <div className="card" style={{ marginBottom: 16 }}>
+          <div className="form-row">
+            <div className="field">
+              <label htmlFor="f-genre">Género</label>
+              <select id="f-genre" className="select" value={genre} onChange={e => update({ genre: e.target.value })}>
+                <option value="">Todos</option>
+                {filtersMeta.genres.map(g => <option key={g} value={g}>{g}</option>)}
+              </select>
             </div>
-          )}
-        </>
+            <div className="field">
+              <label htmlFor="f-platform">Plataforma</label>
+              <select id="f-platform" className="select" value={platform} onChange={e => update({ platform: e.target.value })}>
+                <option value="">Todas</option>
+                {filtersMeta.platforms.map(p => <option key={p} value={p}>{p}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="f-rating">Puntuación mínima</label>
+              <select id="f-rating" className="select" value={minRating} onChange={e => update({ minRating: e.target.value })}>
+                <option value="">Cualquiera</option>
+                {[5, 4, 3, 2, 1].map(n => <option key={n} value={n}>{'★'.repeat(n)} {n < 5 ? 'o más' : ''}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="f-review">Reseña</label>
+              <select id="f-review" className="select" value={reviewed} onChange={e => update({ reviewed: e.target.value })}>
+                <option value="">Indiferente</option>
+                <option value="true">Con reseña</option>
+                <option value="false">Sin reseña</option>
+              </select>
+            </div>
+          </div>
+        </div>
       )}
-    </div>
+
+      {data && (
+        <div className="result-count" aria-live="polite">
+          <span>{total} {total === 1 ? 'juego' : 'juegos'}</span>
+          {activeFilters > 0 && (
+            <button className="btn btn-ghost btn-sm" onClick={clearAll}><X size={14} /> Limpiar filtros</button>
+          )}
+        </div>
+      )}
+
+      {error && <div className="alert alert-error" role="alert">{error}</div>}
+      {!data && !error && <CardGridSkeleton />}
+
+      {data && data.content.length === 0 && (
+        activeFilters > 0 ? (
+          <EmptyState icon={Search} title="Sin resultados">No hay juegos que coincidan con los filtros actuales.</EmptyState>
+        ) : (
+          <EmptyState icon={LibraryIcon} title="Tu biblioteca está vacía"
+            action={<button className="btn btn-primary" onClick={() => openAddGame('library')}><Plus size={18} /> Añadir tu primer juego</button>}>
+            Busca cualquier juego y añádelo con un clic: la portada y los datos se rellenan solos.
+          </EmptyState>
+        )
+      )}
+
+      {data && data.content.length > 0 && (
+        <div className="grid-games" style={{ opacity: data.refreshing ? 0.6 : 1, transition: 'opacity .2s' }}>
+          {data.content.map(g => (
+            <GameCard key={g.id} game={g} onStatusChange={actions.changeStatus} onDelete={actions.requestDelete} />
+          ))}
+        </div>
+      )}
+
+      {totalPages > 1 && (
+        <nav className="pagination" aria-label="Paginación">
+          <button className="btn btn-secondary btn-sm" disabled={page === 0} onClick={() => update({ page: page - 1 || '' }, false)}>
+            <ChevronLeft size={16} /> Anterior
+          </button>
+          <span>Página {page + 1} de {totalPages}</span>
+          <button className="btn btn-secondary btn-sm" disabled={page + 1 >= totalPages} onClick={() => update({ page: page + 1 }, false)}>
+            Siguiente <ChevronRight size={16} />
+          </button>
+        </nav>
+      )}
+
+      <ConfirmDialog
+        open={!!actions.pendingDelete}
+        title="Eliminar juego"
+        message={`¿Eliminar «${actions.pendingDelete?.name}» de tu biblioteca? También se borrarán tu reseña y su posición en los rankings.`}
+        confirmLabel="Eliminar"
+        danger
+        onConfirm={actions.confirmDelete}
+        onClose={actions.cancelDelete}
+      />
+    </>
   )
 }

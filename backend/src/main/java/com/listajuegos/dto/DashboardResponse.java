@@ -1,18 +1,21 @@
 package com.listajuegos.dto;
 
-import lombok.Builder;
-import lombok.Data;
 import java.util.List;
+import java.util.Map;
 
-@Data @Builder
-public class DashboardResponse {
-    private long totalGames;
-    private long playedGames;
-    private long pendingGames;
-    private long wishedGames;
-    private long purchasedGames;
-    private long abandonedGames;
-    private List<GameResponse> recentGames;
-    private List<GameResponse> topRated;
-    private List<WishlistResponse> wishlistItems;
+public record DashboardResponse(
+        long totalGames,
+        long playingGames,
+        long playedGames,
+        long pendingGames,
+        long wishedGames,
+        long purchasedGames,
+        long abandonedGames,
+        Map<String, Long> statusCounts,
+        long wishlistCount,
+        long unreadNotifications,
+        List<GameResponse> recentGames,
+        List<GameResponse> topRated,
+        List<WishlistItemResponse> featuredDeals
+) {
 }

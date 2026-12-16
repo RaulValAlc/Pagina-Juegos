@@ -1,64 +1,68 @@
-import { createContext, useContext, useState, useEffect, useCallback } from 'react'
-import api from '../api/axios'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { authApi } from '../api/endpoints'
 
 const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [sessionExpired, setSessionExpired] = useState(false)
+
+  // Restaura la sesión al recargar: la cookie HttpOnly la valida el backend.
+  useEffect(() => {
+    // Limpieza de la versión anterior, que guardaba el token en localStorage.
+    localStorage.removeItem('token')
+    localStorage.removeItem('user')
+    let active = true
+    authApi.me()
+      .then(u => { if (active) setUser(u) })
+      .catch(() => { if (active) setUser(null) })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [])
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem('user')
-      if (stored) {
-        const parsed = JSON.parse(stored)
-        if (parsed && parsed.token) {
-          setUser(parsed)
-        } else {
-          localStorage.removeItem('user')
-          localStorage.removeItem('token')
-        }
-      }
-    } catch {
-      localStorage.removeItem('user')
-      localStorage.removeItem('token')
+    const onExpired = () => {
+      setUser(current => {
+        if (current) setSessionExpired(true)
+        return null
+      })
     }
-    setLoading(false)
+    window.addEventListener('auth:expired', onExpired)
+    return () => window.removeEventListener('auth:expired', onExpired)
   }, [])
 
   const login = useCallback(async (username, password) => {
-    const { data } = await api.post('/auth/login', { username, password })
-    localStorage.setItem('token', data.token)
-    localStorage.setItem('user', JSON.stringify(data))
-    setUser(data)
-    return data
+    const res = await authApi.login(username, password)
+    setSessionExpired(false)
+    setUser(res.user)
+    return res.user
   }, [])
 
-  const register = useCallback(async (username, email, password) => {
-    const { data } = await api.post('/auth/register', { username, email, password })
-    localStorage.setItem('token', data.token)
-    localStorage.setItem('user', JSON.stringify(data))
-    setUser(data)
-    return data
+  const register = useCallback(async payload => {
+    const res = await authApi.register(payload)
+    setSessionExpired(false)
+    setUser(res.user)
+    return res.user
   }, [])
 
-  const logout = useCallback(() => {
-    localStorage.removeItem('token')
-    localStorage.removeItem('user')
-    setUser(null)
+  const logout = useCallback(async () => {
+    try {
+      await authApi.logout()
+    } finally {
+      setUser(null)
+    }
   }, [])
 
-  return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
-      {children}
-    </AuthContext.Provider>
+  const value = useMemo(
+    () => ({ user, loading, login, register, logout, sessionExpired, clearExpired: () => setSessionExpired(false) }),
+    [user, loading, login, register, logout, sessionExpired]
   )
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
-export const useAuth = () => {
+export function useAuth() {
   const ctx = useContext(AuthContext)
-  if (!ctx) {
-    throw new Error('useAuth must be used within an AuthProvider')
-  }
+  if (!ctx) throw new Error('useAuth must be used within an AuthProvider')
   return ctx
 }

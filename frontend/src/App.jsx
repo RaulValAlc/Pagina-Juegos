@@ -1,38 +1,49 @@
-import { Routes, Route, Navigate } from 'react-router-dom'
-import { useAuth } from './context/AuthContext'
-import Layout from './components/Layout/Layout'
+import { lazy, Suspense } from 'react'
+import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { AuthProvider } from './context/AuthContext'
+import { ToastProvider } from './context/ToastContext'
+import { ThemeProvider } from './context/ThemeContext'
+import { AddGameProvider } from './context/AddGameContext'
+import Layout from './components/layout/Layout'
+import { FullLoader, ProtectedRoute, PublicOnlyRoute } from './components/layout/ProtectedRoute'
+import Login from './pages/Login'
+import Register from './pages/Register'
 import Dashboard from './pages/Dashboard'
 import Library from './pages/Library'
 import Wishlist from './pages/Wishlist'
-import Ranking from './pages/Ranking'
-import Login from './pages/Login'
-import Register from './pages/Register'
 import NotFound from './pages/NotFound'
 
-function PrivateRoute({ children }) {
-  const { user, loading } = useAuth()
-  if (loading) return <div className="loading-screen"><div className="spinner" /></div>
-  return user ? children : <Navigate to="/login" />
-}
-
-function PublicRoute({ children }) {
-  const { user, loading } = useAuth()
-  if (loading) return <div className="loading-screen"><div className="spinner" /></div>
-  return user ? <Navigate to="/" /> : children
-}
+// La ficha (con Recharts) y los rankings se cargan bajo demanda.
+const GameDetail = lazy(() => import('./pages/GameDetail'))
+const Ranking = lazy(() => import('./pages/Ranking'))
 
 export default function App() {
   return (
-    <Routes>
-      <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
-      <Route path="/register" element={<PublicRoute><Register /></PublicRoute>} />
-      <Route path="/" element={<PrivateRoute><Layout /></PrivateRoute>}>
-        <Route index element={<Dashboard />} />
-        <Route path="library" element={<Library />} />
-        <Route path="wishlist" element={<Wishlist />} />
-        <Route path="rankings" element={<Ranking />} />
-      </Route>
-      <Route path="*" element={<NotFound />} />
-    </Routes>
+    <BrowserRouter>
+      <ThemeProvider>
+        <ToastProvider>
+          <AuthProvider>
+            <Suspense fallback={<FullLoader />}>
+              <Routes>
+                <Route element={<PublicOnlyRoute />}>
+                  <Route path="/login" element={<Login />} />
+                  <Route path="/register" element={<Register />} />
+                </Route>
+                <Route element={<ProtectedRoute />}>
+                  <Route element={<AddGameProvider><Layout /></AddGameProvider>}>
+                    <Route path="/" element={<Dashboard />} />
+                    <Route path="/library" element={<Library />} />
+                    <Route path="/wishlist" element={<Wishlist />} />
+                    <Route path="/rankings" element={<Ranking />} />
+                    <Route path="/games/:catalogId" element={<GameDetail />} />
+                    <Route path="*" element={<NotFound />} />
+                  </Route>
+                </Route>
+              </Routes>
+            </Suspense>
+          </AuthProvider>
+        </ToastProvider>
+      </ThemeProvider>
+    </BrowserRouter>
   )
 }

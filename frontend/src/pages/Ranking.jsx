@@ -1,116 +1,169 @@
-import { useState, useEffect } from 'react'
-import api from '../api/axios'
+import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Trophy, ChevronUp, ChevronDown, Trash2, Plus } from 'lucide-react'
+import { gamesApi, rankingsApi } from '../api/endpoints'
+import Cover from '../components/ui/Cover'
+import Stars from '../components/ui/Stars'
+import EmptyState from '../components/ui/EmptyState'
+import Modal from '../components/ui/Modal'
+import Spinner from '../components/ui/Spinner'
+import { RowsSkeleton } from '../components/ui/Skeleton'
+import { useToast } from '../context/ToastContext'
+import { getErrorMessage } from '../lib/errors'
 
 export default function Ranking() {
-  const [rankings, setRankings] = useState([])
-  const [listName, setListName] = useState('Top 10')
-  const [showForm, setShowForm] = useState(false)
-  const [form, setForm] = useState({ listName: 'Top 10', gameId: '', position: '' })
-  const [games, setGames] = useState([])
+  const toast = useToast()
+  const [lists, setLists] = useState(null)
+  const [current, setCurrent] = useState(null)
+  const [items, setItems] = useState(null)
+  const [adding, setAdding] = useState(false)
 
-  useEffect(() => { loadRankings() }, [listName])
+  const loadLists = useCallback(() => rankingsApi.lists().then(l => {
+    setLists(l)
+    setCurrent(c => (c && l.includes(c) ? c : l[0] || null))
+    return l
+  }).catch(err => toast.error(getErrorMessage(err))), [toast])
 
-  const loadRankings = async () => {
+  useEffect(() => { loadLists() }, [loadLists])
+
+  useEffect(() => {
+    if (!current) { setItems([]); return }
+    setItems(null)
+    rankingsApi.list(current).then(setItems).catch(err => toast.error(getErrorMessage(err)))
+  }, [current, toast])
+
+  const move = async (item, position) => {
     try {
-      const { data } = await api.get('/rankings', { params: { listName } })
-      setRankings(data)
+      setItems(await rankingsApi.reorder(item.id, position))
     } catch (err) {
-      console.error(err)
+      toast.error(getErrorMessage(err))
     }
   }
 
-  const loadGames = async () => {
+  const remove = async item => {
     try {
-      const { data } = await api.get('/games', { params: { size: 50 } })
-      setGames(data.content || [])
+      await rankingsApi.remove(item.id)
+      const rest = items.filter(i => i.id !== item.id)
+      if (!rest.length) await loadLists()
+      else setItems(rest.map((i, idx) => ({ ...i, position: idx + 1 })))
+      toast.success(`«${item.gameName}» quitado del ranking`)
     } catch (err) {
-      console.error(err)
-    }
-  }
-
-  const handleShowForm = () => {
-    loadGames()
-    setShowForm(!showForm)
-  }
-
-  const handleAdd = async e => {
-    e.preventDefault()
-    try {
-      await api.post('/rankings', { ...form, listName })
-      setForm({ listName: 'Top 10', gameId: '', position: '' })
-      setShowForm(false)
-      loadRankings()
-    } catch (err) {
-      console.error(err)
-    }
-  }
-
-  const handleRemove = async id => {
-    if (confirm('Eliminar de este ranking?')) {
-      try {
-        await api.delete(`/rankings/${id}`)
-        loadRankings()
-      } catch (err) {
-        console.error(err)
-      }
-    }
-  }
-
-  const handleReorder = async (id, position) => {
-    try {
-      await api.patch(`/rankings/${id}/reorder`, null, { params: { position } })
-      loadRankings()
-    } catch (err) {
-      console.error(err)
+      toast.error(getErrorMessage(err))
     }
   }
 
   return (
-    <div className="ranking-page">
+    <>
       <div className="page-header">
-        <h1 className="page-title">Rankings</h1>
-        <div className="ranking-controls">
-          <select className="input" value={listName} onChange={e => setListName(e.target.value)}>
-            <option>Top 10</option>
-            <option>Favoritos</option>
-            <option>Recomendados</option>
-          </select>
-          <button className="btn btn-primary" onClick={handleShowForm}>
-            {showForm ? 'Cancelar' : '+ Añadir juego'}
-          </button>
+        <div>
+          <h1>Rankings</h1>
+          <p>Crea tus propias listas ordenadas: favoritos de siempre, mejores del año…</p>
         </div>
+        <button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={18} /> Añadir juego a un ranking</button>
       </div>
 
-      {showForm && (
-        <form className="game-form" onSubmit={handleAdd}>
-          <select className="input" value={form.gameId} onChange={e => setForm({...form, gameId: e.target.value})} required>
-            <option value="">Seleccionar juego</option>
-            {games.map(g => (
-              <option key={g.id} value={g.id}>{g.name}</option>
-            ))}
-          </select>
-          <input className="input" type="number" placeholder="Posición" value={form.position} onChange={e => setForm({...form, position: e.target.value})} />
-          <button type="submit" className="btn btn-primary">Añadir</button>
-        </form>
+      {lists?.length > 0 && (
+        <div className="chips" style={{ marginBottom: 18 }} role="group" aria-label="Listas">
+          {lists.map(l => <button key={l} className="chip" aria-pressed={l === current} onClick={() => setCurrent(l)}>{l}</button>)}
+        </div>
       )}
 
-      <div className="ranking-list">
-        {rankings.sort((a, b) => a.position - b.position).map((item, i) => (
-          <div key={item.id} className="ranking-item">
-            <span className="ranking-position">#{item.position || i + 1}</span>
-            <div className="ranking-cover">
-              {item.coverUrl ? <img src={item.coverUrl} alt={item.gameName} /> : <span>{item.gameName[0]}</span>}
-            </div>
-            <span className="ranking-name">{item.gameName}</span>
-            <div className="ranking-actions">
-              <button className="btn btn-sm" onClick={() => handleReorder(item.id, Math.max(1, item.position - 1))} disabled={item.position <= 1}>↑</button>
-              <button className="btn btn-sm" onClick={() => handleReorder(item.id, item.position + 1)}>↓</button>
-              <button className="btn btn-sm btn-danger" onClick={() => handleRemove(item.id)}>✕</button>
-            </div>
-          </div>
-        ))}
-        {rankings.length === 0 && <p className="text-muted">No hay juegos en este ranking</p>}
-      </div>
-    </div>
+      {(!lists || items === null) && <RowsSkeleton count={5} height={84} />}
+      {lists?.length === 0 && (
+        <EmptyState icon={Trophy} title="Aún no tienes rankings"
+          action={<button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={18} /> Crear un ranking</button>}>
+          Ordena los juegos de tu biblioteca en listas personalizadas.
+        </EmptyState>
+      )}
+      {items?.length > 0 && (
+        <ol className="ranking-list" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+          {items.map((item, idx) => (
+            <li key={item.id} className="ranking-item">
+              <span className="rank-pos">{item.position}</span>
+              <div className="rank-cover"><Cover src={item.coverUrl} alt="" /></div>
+              <div style={{ minWidth: 0 }}>
+                <Link to={`/games/${item.catalogGameId}`} style={{ fontWeight: 650 }}>{item.gameName}</Link>
+                <div>{item.personalRating ? <Stars value={item.personalRating} size={13} /> : <span className="tiny faint">Sin puntuar</span>}</div>
+              </div>
+              <div className="rank-actions">
+                <button className="icon-btn icon-btn-sm" disabled={idx === 0} onClick={() => move(item, item.position - 1)} aria-label={`Subir ${item.gameName}`}><ChevronUp size={18} /></button>
+                <button className="icon-btn icon-btn-sm" disabled={idx === items.length - 1} onClick={() => move(item, item.position + 1)} aria-label={`Bajar ${item.gameName}`}><ChevronDown size={18} /></button>
+                <button className="icon-btn icon-btn-sm" onClick={() => remove(item)} aria-label={`Quitar ${item.gameName}`}><Trash2 size={16} /></button>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+
+      {adding && (
+        <AddToRankingModal
+          lists={lists || []}
+          defaultList={current}
+          onClose={() => setAdding(false)}
+          onAdded={async listName => { await loadLists(); setCurrent(listName); setItems(await rankingsApi.list(listName)) }}
+        />
+      )}
+    </>
+  )
+}
+
+function AddToRankingModal({ lists, defaultList, onClose, onAdded }) {
+  const toast = useToast()
+  const [listName, setListName] = useState(defaultList || 'Mis favoritos')
+  const [games, setGames] = useState(null)
+  const [gameId, setGameId] = useState('')
+  const [position, setPosition] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+
+  useEffect(() => {
+    gamesApi.list({ sort: 'name', size: 48 }).then(p => setGames(p.content)).catch(() => setGames([]))
+  }, [])
+
+  const submit = async e => {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      await rankingsApi.add({ listName: listName.trim(), gameId: Number(gameId), position: position ? Number(position) : null })
+      toast.success('Añadido al ranking')
+      await onAdded(listName.trim())
+      onClose()
+    } catch (err) {
+      setError(getErrorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal open onClose={onClose} title="Añadir a un ranking">
+      <form onSubmit={submit} noValidate>
+        <div className="field">
+          <label htmlFor="r-list">Lista</label>
+          <input id="r-list" className="input" list="r-lists" value={listName} onChange={e => setListName(e.target.value)} maxLength={100} required />
+          <datalist id="r-lists">{lists.map(l => <option key={l} value={l} />)}</datalist>
+          <span className="field-hint">Escribe un nombre nuevo para crear otra lista.</span>
+        </div>
+        <div className="field">
+          <label htmlFor="r-game">Juego de tu biblioteca</label>
+          {games === null ? <Spinner /> : (
+            <select id="r-game" className="select" value={gameId} onChange={e => setGameId(e.target.value)} required>
+              <option value="">Selecciona un juego…</option>
+              {games.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+            </select>
+          )}
+        </div>
+        <div className="field">
+          <label htmlFor="r-pos">Posición (opcional)</label>
+          <input id="r-pos" className="input" type="number" min="1" max="100" value={position} onChange={e => setPosition(e.target.value)} placeholder="Al final" />
+        </div>
+        {error && <div className="alert alert-error" role="alert" style={{ marginTop: 14 }}>{error}</div>}
+        <div className="form-actions">
+          <button type="button" className="btn btn-secondary" onClick={onClose}>Cancelar</button>
+          <button className="btn btn-primary" disabled={busy || !gameId || !listName.trim()}>{busy && <Spinner size={16} />} Añadir</button>
+        </div>
+      </form>
+    </Modal>
   )
 }
