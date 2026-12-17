@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 const toml = readFileSync(new URL('../netlify.toml', import.meta.url), 'utf8')
 const problems = []
 
-if (toml.includes('BACKEND_DOMAIN_AQUI')) {
+if (/^\s*to\s*=.*BACKEND_DOMAIN_AQUI/m.test(toml)) {
   problems.push('netlify.toml: sustituye BACKEND_DOMAIN_AQUI por el dominio de tu servidor backend.')
 }
 const secret = process.env.NETLIFY_PROXY_SECRET || ''

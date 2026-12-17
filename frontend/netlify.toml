@@ -17,7 +17,7 @@
 #    (definida en Netlify, con ámbito Runtime), y el backend solo se fía de la IP real si la firma es válida.
 [[redirects]]
   from = "/api/*"
-  to = "https://BACKEND_DOMAIN_AQUI/api/:splat"
+  to = "https://pagina-juegos-al24.onrender.com/api/:splat"
   status = 200
   force = true
   signed = "NETLIFY_PROXY_SECRET"

@@ -11,3 +11,5 @@ target/
 .DS_Store
 Thumbs.db
 backups/
+.neon
+.env.render
