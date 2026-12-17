@@ -1,5 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { authApi } from '../api/endpoints'
+import { isServerWaking } from '../api/client'
+
+// En hosting gratuito (Render) el backend se duerme sin visitas y tarda ~1 min en arrancar;
+// mientras tanto el proxy responde 502/503/504. Se reintenta durante un máximo de ~3 minutos.
+const WAKE_RETRY_MS = 5000
+const WAKE_MAX_ATTEMPTS = 36
 
 const AuthContext = createContext(null)
 
@@ -7,6 +13,7 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
   const [sessionExpired, setSessionExpired] = useState(false)
+  const [waking, setWaking] = useState(false)
 
   // Restaura la sesión al recargar: la cookie HttpOnly la valida el backend.
   useEffect(() => {
@@ -14,11 +21,24 @@ export function AuthProvider({ children }) {
     localStorage.removeItem('token')
     localStorage.removeItem('user')
     let active = true
-    authApi.me()
-      .then(u => { if (active) setUser(u) })
-      .catch(() => { if (active) setUser(null) })
-      .finally(() => { if (active) setLoading(false) })
-    return () => { active = false }
+    let timer
+    const check = attempt => {
+      authApi.me()
+        .then(u => { if (active) { setUser(u); setWaking(false); setLoading(false) } })
+        .catch(err => {
+          if (!active) return
+          if (isServerWaking(err) && attempt < WAKE_MAX_ATTEMPTS) {
+            setWaking(true)
+            timer = setTimeout(() => check(attempt + 1), WAKE_RETRY_MS)
+            return
+          }
+          setUser(null)
+          setWaking(false)
+          setLoading(false)
+        })
+    }
+    check(1)
+    return () => { active = false; clearTimeout(timer) }
   }, [])
 
   useEffect(() => {
@@ -55,8 +75,8 @@ export function AuthProvider({ children }) {
   }, [])
 
   const value = useMemo(
-    () => ({ user, loading, login, register, logout, sessionExpired, clearExpired: () => setSessionExpired(false) }),
-    [user, loading, login, register, logout, sessionExpired]
+    () => ({ user, loading, waking, login, register, logout, sessionExpired, clearExpired: () => setSessionExpired(false) }),
+    [user, loading, waking, login, register, logout, sessionExpired]
   )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

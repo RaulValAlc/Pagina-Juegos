@@ -33,11 +33,12 @@ public class AuthController {
     private final JwtTokenProvider jwtTokenProvider;
     private final RequestRateLimiter rateLimiter;
     private final AppProperties appProperties;
+    private final ClientIpResolver clientIpResolver;
 
     @PostMapping("/register")
     @Operation(summary = "Crear una cuenta e iniciar sesión")
     public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest request, HttpServletRequest http) {
-        rateLimiter.checkPerHour("register:" + ClientIpResolver.resolve(http), maxRegistrationsPerHour());
+        rateLimiter.checkPerHour("register:" + clientIpResolver.resolve(http), maxRegistrationsPerHour());
         return withCookie(HttpStatus.CREATED, authService.register(request));
     }
 
@@ -48,7 +49,7 @@ public class AuthController {
     @PostMapping("/login")
     @Operation(summary = "Iniciar sesión con usuario o email")
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request, HttpServletRequest http) {
-        return withCookie(HttpStatus.OK, authService.login(request, ClientIpResolver.resolve(http)));
+        return withCookie(HttpStatus.OK, authService.login(request, clientIpResolver.resolve(http)));
     }
 
     @PostMapping("/logout")

@@ -2296,8 +2296,18 @@ a.stat-card:hover {
 .full-loader {
   min-height: 100vh;
   display: grid;
-  place-items: center;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+  padding: 24px;
   color: var(--text-muted);
+}
+
+.full-loader-text {
+  max-width: 36ch;
+  margin: 0;
+  text-align: center;
+  line-height: 1.5;
 }
 
 /* ---------- Animations ---------- */

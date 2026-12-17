@@ -1,0 +1,44 @@
+# Configuración de Netlify. En el panel del sitio, "Base directory" debe ser: frontend
+#
+# Netlify solo aloja el frontend (archivos estáticos). El backend (Spring Boot) corre aparte (Render,
+# gratis) con la base de datos en Neon, y Netlify le reenvía todo lo que empiece por /api.
+# Para el navegador todo está en paginajuegos.netlify.app, así que la cookie de sesión funciona.
+# Pasos completos: README, sección "Despliegue gratuito: Netlify (web) + Render (backend) + Neon (PostgreSQL)".
+
+[build]
+  command = "npm ci && npm run build && node scripts/check-netlify-config.mjs"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "20"
+
+# 1) API -> backend. Sustituye BACKEND_DOMAIN_AQUI por el dominio del backend (p. ej. paginajuegos-api.onrender.com).
+#    "signed": Netlify firma cada petición con el secreto de la variable de entorno NETLIFY_PROXY_SECRET
+#    (definida en Netlify, con ámbito Runtime), y el backend solo se fía de la IP real si la firma es válida.
+[[redirects]]
+  from = "/api/*"
+  to = "https://BACKEND_DOMAIN_AQUI/api/:splat"
+  status = 200
+  force = true
+  signed = "NETLIFY_PROXY_SECRET"
+
+# 2) Rutas de la SPA (/library, /games/3...) -> index.html
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+    Strict-Transport-Security = "max-age=31536000"
+    Content-Security-Policy = "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"

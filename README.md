@@ -109,6 +109,10 @@ Sin `RAWG_API_KEY` el Steam App ID se intenta resolver con el buscador público 
 | `SWAGGER_ENABLED` | No | `false` | Documentación en `/swagger-ui.html` |
 | `APP_LOG_LEVEL` | No | `INFO` | Nivel de log de la aplicación |
 | `DOMAIN`, `ACME_EMAIL` | Solo producción | — | Dominio y email para el certificado HTTPS |
+| `NETLIFY_PROXY_SECRET` | Solo con Netlify | vacío | Secreto del proxy firmado de Netlify (≥ 32 caracteres, igual en Netlify y en el servidor) |
+| `TRUST_REAL_IP_HEADER` | No | `true` | Confiar en `X-Real-IP` de nginx; `false` en Render |
+| `PORT` | No | `8080` | Puerto del backend (Render lo define solo) |
+| `DB_URL`, `DB_POOL_SIZE` | No | local, `10` | Conexión JDBC (p. ej. Neon) y tamaño del pool |
 
 ## Despliegue en producción
 
@@ -127,6 +131,54 @@ Sin `RAWG_API_KEY` el Steam App ID se intenta resolver con el buscador público 
    ```
 
 Medidas incluidas: contenedores con `restart: unless-stopped`, health checks, backend sin root y con sistema de ficheros de solo lectura, rotación de logs, límites de peticiones en nginx y en la API, cabeceras de seguridad (CSP, HSTS con Caddy, `X-Frame-Options`), Swagger desactivado, Actuator limitado a `/actuator/health`.
+
+### Despliegue gratuito: Netlify (web) + Render (backend) + Neon (PostgreSQL)
+
+Netlify solo sirve archivos estáticos: no ejecuta Java ni PostgreSQL. Por eso cada parte va a un servicio con plan gratuito:
+
+| Parte | Servicio | Limitaciones del plan gratuito |
+|---|---|---|
+| Web (React) | Netlify | — |
+| Backend (Spring Boot, Docker) | Render, *Free web service* | Se duerme tras 15 min sin visitas; la siguiente tarda ~1 min en arrancar. 512 MB de RAM |
+| Base de datos | Neon, *Free plan* | 1 GB; se suspende si no se usa y despierta en menos de un segundo |
+
+Netlify reenvía `/api/*` al backend (`frontend/netlify.toml`), de modo que para el navegador todo queda en
+`paginajuegos.netlify.app` y la cookie de sesión funciona. Como el proxy de Netlify espera como máximo 26 s, la
+primera visita tras dormir recibe 502/504: la web lo detecta, muestra "Arrancando el servidor…" y reintenta sola.
+Mientras el backend duerme, la actualización periódica de precios no se ejecuta (se actualizan al volver a usarlo).
+
+1. **Neon** (neon.com): crea un proyecto (región Frankfurt). En *Connect* copia host, base de datos, usuario y contraseña.
+   La URL JDBC queda así: `jdbc:postgresql://HOST/BASE?sslmode=require`.
+2. **Render** (render.com): *New → Web Service*, conecta el repositorio de GitHub y elige:
+   - Language: **Docker**, Root Directory: **`backend`**, Region: Frankfurt, Instance type: **Free**.
+   - Health Check Path: `/actuator/health`.
+   - Environment variables:
+
+     | Variable | Valor |
+     |---|---|
+     | `DB_URL` | la URL JDBC de Neon |
+     | `DB_USERNAME`, `DB_PASSWORD` | los de Neon |
+     | `DB_POOL_SIZE` | `5` |
+     | `JWT_SECRET` | `openssl rand -base64 48` |
+     | `NETLIFY_PROXY_SECRET` | `openssl rand -hex 32` (el mismo valor irá en Netlify) |
+     | `AUTH_COOKIE_SECURE` | `true` |
+     | `CORS_ALLOWED_ORIGINS` | `https://paginajuegos.netlify.app` |
+     | `TRUST_REAL_IP_HEADER` | `false` (en Render no hay nginx delante) |
+     | `RAWG_API_KEY` | tu clave de RAWG (y opcionalmente `ITAD_API_KEY`, `GGDEALS_API_KEY`) |
+     | `JAVA_OPTS` | `-XX:MaxRAMPercentage=60 -XX:+UseSerialGC -Xss512k -Duser.timezone=UTC` (cabe en 512 MB) |
+
+   Al terminar, Render da una URL del tipo `https://NOMBRE.onrender.com`. Comprueba `https://NOMBRE.onrender.com/actuator/health` → `{"status":"UP"}`.
+3. **`frontend/netlify.toml`**: sustituye `BACKEND_DOMAIN_AQUI` por `NOMBRE.onrender.com` y haz push.
+4. **Netlify** (Site configuration):
+   - Build & deploy → Base directory: `frontend` (el resto lo toma de `netlify.toml`).
+   - Environment variables → `NETLIFY_PROXY_SECRET` con **el mismo valor** que en Render, ámbito *Builds* y *Runtime*.
+   - Vuelve a desplegar (Deploys → Trigger deploy).
+5. Comprueba que `https://paginajuegos.netlify.app/api/auth/me` responde 401 en JSON (llega al backend) y regístrate desde la web.
+
+Con el proxy firmado, Netlify añade a cada petición una firma (`X-Nf-Sign`) y la IP real del visitante
+(`X-Nf-Client-Connection-Ip`); el backend solo usa esa IP para los límites de registro e inicio de sesión si la firma es válida.
+La misma configuración de Netlify sirve si más adelante el backend pasa a un VPS con `docker-compose.prod.yml`
+(en ese caso `TRUST_REAL_IP_HEADER=true` y `BACKEND_DOMAIN_AQUI` = el `DOMAIN` del servidor).
 
 ## Pruebas
 

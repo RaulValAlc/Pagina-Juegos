@@ -9,6 +9,9 @@ export function getErrorMessage(error, fallback = 'Se ha producido un error. Int
   const { status, data } = error.response
   if (data?.message) return data.message
   if (status === 429) return 'Demasiadas peticiones. Espera un momento.'
+  if (status === 502 || status === 503 || status === 504) {
+    return 'El servidor se está despertando (puede tardar un minuto). Inténtalo de nuevo en unos segundos.'
+  }
   if (status >= 500) return 'El servidor ha tenido un problema. Inténtalo más tarde.'
   return fallback
 }

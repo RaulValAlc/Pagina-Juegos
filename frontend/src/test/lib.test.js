@@ -86,3 +86,19 @@ describe('price history rows', () => {
     expect(buildRows(null)).toEqual({ rows: [], changes: [] })
   })
 })
+
+describe('arranque del servidor gratuito', () => {
+  it('detecta cuándo el servidor se está despertando', async () => {
+    const { isServerWaking } = await import('../api/client')
+    expect(isServerWaking({ response: { status: 504 } })).toBe(true)
+    expect(isServerWaking({ response: { status: 502 } })).toBe(true)
+    expect(isServerWaking({ code: 'ERR_NETWORK' })).toBe(true)
+    expect(isServerWaking({ response: { status: 401 } })).toBe(false)
+    expect(isServerWaking({ code: 'ERR_CANCELED' })).toBe(false)
+  })
+
+  it('muestra un mensaje claro si el proxy agota el tiempo', async () => {
+    const { getErrorMessage } = await import('../lib/errors')
+    expect(getErrorMessage({ response: { status: 504, data: '' } })).toMatch(/despertando/)
+  })
+})

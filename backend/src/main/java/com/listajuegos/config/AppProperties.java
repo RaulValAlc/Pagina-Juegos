@@ -20,7 +20,9 @@ public record AppProperties(Jwt jwt, Auth auth, Cors cors, Rawg rawg, Prices pri
                        @DefaultValue("true") boolean cookieSecure,
                        @DefaultValue("8") int maxLoginAttempts,
                        @DefaultValue("15") int loginLockMinutes,
-                       @DefaultValue("10") int maxRegistrationsPerHour) {
+                       @DefaultValue("10") int maxRegistrationsPerHour,
+                       String netlifyProxySecret,
+                       @DefaultValue("true") boolean trustRealIpHeader) {
     }
 
     public record Cors(@DefaultValue("http://localhost:5173") List<String> allowedOrigins) {

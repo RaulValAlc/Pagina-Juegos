@@ -1,5 +1,6 @@
 server:
-  port: 8080
+  # Render (y otros PaaS) indican el puerto en PORT
+  port: ${PORT:8080}
   shutdown: graceful
   forward-headers-strategy: none
   error:
@@ -66,6 +67,10 @@ app:
     max-login-attempts: ${AUTH_MAX_LOGIN_ATTEMPTS:8}
     login-lock-minutes: ${AUTH_LOGIN_LOCK_MINUTES:15}
     max-registrations-per-hour: ${AUTH_MAX_REGISTRATIONS_PER_HOUR:10}
+    # Solo si el frontend está en Netlify con proxy firmado (mismo valor que en Netlify). Mínimo 32 caracteres.
+    netlify-proxy-secret: ${NETLIFY_PROXY_SECRET:}
+    # true cuando delante está nuestro nginx (Docker). false en Render u otros sitios sin ese nginx.
+    trust-real-ip-header: ${TRUST_REAL_IP_HEADER:true}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
   rawg:
