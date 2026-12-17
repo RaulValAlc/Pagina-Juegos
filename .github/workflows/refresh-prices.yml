@@ -1,0 +1,35 @@
+# Render (plan gratis) duerme el backend si nadie entra, y entonces la tarea programada
+# de precios no llega a ejecutarse. Este workflow lo despierta cada 6 horas y le pide
+# que actualice los precios de los juegos que hay en las listas de deseos.
+#
+# Necesita el secreto PRICES_CRON_TOKEN en GitHub (Settings > Secrets and variables > Actions)
+# con el mismo valor que la variable PRICES_CRON_TOKEN de Render.
+
+name: Actualizar precios
+
+on:
+  schedule:
+    - cron: "20 */6 * * *"   # UTC
+  workflow_dispatch:
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Despertar el backend y lanzar la actualización
+        env:
+          TOKEN: ${{ secrets.PRICES_CRON_TOKEN }}
+          BACKEND: https://pagina-juegos-al24.onrender.com
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Falta el secreto PRICES_CRON_TOKEN"
+            exit 1
+          fi
+          # El primer intento puede tardar ~1 min mientras Render arranca el servidor.
+          curl -fsS --max-time 120 --retry 5 --retry-delay 20 --retry-all-errors \
+            -o /dev/null "$BACKEND/actuator/health"
+          code=$(curl -sS --max-time 60 -o /dev/null -w "%{http_code}" -X POST \
+            -H "X-Cron-Token: $TOKEN" "$BACKEND/api/internal/refresh-prices")
+          echo "Respuesta del backend: $code"
+          [ "$code" = "202" ]

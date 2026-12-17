@@ -109,4 +109,10 @@ class AuthIntegrationTest extends IntegrationTestBase {
         MvcResult r = mvc.perform(get("/actuator/health")).andExpect(status().isOk()).andReturn();
         assertThat(r.getResponse().getContentAsString()).contains("UP");
     }
+
+    @Test
+    void priceCronEndpointIsHiddenWithoutToken() throws Exception {
+        mvc.perform(post("/api/internal/refresh-prices").header("X-Cron-Token", "lo-que-sea"))
+                .andExpect(status().isNotFound());
+    }
 }

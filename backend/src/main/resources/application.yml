@@ -83,6 +83,8 @@ app:
     manual-refresh-cooldown-minutes: 5
     scheduler-enabled: ${PRICES_SCHEDULER_ENABLED:true}
     refresh-cron: ${PRICES_REFRESH_CRON:0 15 */6 * * *}
+    # Token para lanzar la actualización desde fuera (GitHub Actions). Vacío = desactivado.
+    cron-token: ${PRICES_CRON_TOKEN:}
     refresh-batch-size: ${PRICES_REFRESH_BATCH_SIZE:60}
     steam:
       enabled: ${STEAM_PRICES_ENABLED:true}
