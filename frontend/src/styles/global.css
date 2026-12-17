@@ -339,10 +339,6 @@ p {
   flex: 1;
 }
 
-.menu-toggle {
-  display: none;
-}
-
 .content {
   padding: 28px;
   max-width: 1440px;
@@ -351,34 +347,41 @@ p {
   animation: fade-in 0.25s var(--ease);
 }
 
-.sidebar-backdrop {
-  display: none;
-}
-
+/* En pantallas estrechas el menú lateral se queda solo con los iconos */
 @media (max-width: 960px) {
-  .sidebar {
-    transform: translateX(-100%);
-    box-shadow: var(--shadow-lg);
+  :root {
+    --sidebar-w: 68px;
   }
 
-  .sidebar.open {
-    transform: none;
+  .sidebar-label,
+  .nav-section,
+  .user-chip .info {
+    display: none;
   }
 
-  .sidebar-backdrop.open {
-    display: block;
-    position: fixed;
-    inset: 0;
-    background: var(--overlay);
-    z-index: 35;
+  .sidebar-brand {
+    justify-content: center;
+    padding: 0;
   }
 
-  .main {
-    margin-left: 0;
+  .sidebar-nav {
+    padding: 12px 10px;
+    gap: 6px;
   }
 
-  .menu-toggle {
-    display: inline-flex;
+  .nav-link {
+    justify-content: center;
+    padding: 11px 0;
+  }
+
+  .sidebar-footer {
+    padding: 10px 6px;
+  }
+
+  .user-chip {
+    flex-direction: column;
+    gap: 8px;
+    padding: 4px 0;
   }
 
   .topbar {
@@ -884,6 +887,10 @@ p {
 }
 
 @media (max-width: 520px) {
+  .add-game-btn span {
+    display: none;
+  }
+
   .grid-games {
     grid-template-columns: repeat(2, 1fr);
     gap: 12px;

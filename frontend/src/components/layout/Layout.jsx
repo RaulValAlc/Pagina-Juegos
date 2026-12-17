@@ -1,13 +1,11 @@
-import { useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
-import { Menu, Moon, Sun, Plus } from 'lucide-react'
+import { Moon, Sun, Plus } from 'lucide-react'
 import Sidebar from './Sidebar'
 import NotificationBell from './NotificationBell'
 import { useTheme } from '../../context/ThemeContext'
 import { useAddGame } from '../../context/AddGameContext'
 
 export default function Layout() {
-  const [menuOpen, setMenuOpen] = useState(false)
   const { theme, toggle } = useTheme()
   const { openAddGame } = useAddGame()
   const { pathname } = useLocation()
@@ -15,14 +13,11 @@ export default function Layout() {
   return (
     <div className="app-shell">
       <a href="#main" className="sr-only">Saltar al contenido</a>
-      <Sidebar open={menuOpen} onNavigate={() => setMenuOpen(false)} />
+      <Sidebar />
       <div className="main">
         <header className="topbar">
-          <button className="icon-btn menu-toggle" onClick={() => setMenuOpen(true)} aria-label="Abrir menú">
-            <Menu size={20} />
-          </button>
           <div className="spacer" />
-          <button className="btn btn-primary" onClick={() => openAddGame(pathname.startsWith('/wishlist') ? 'wishlist' : 'library')}>
+          <button className="btn btn-primary add-game-btn" aria-label="Añadir juego" onClick={() => openAddGame(pathname.startsWith('/wishlist') ? 'wishlist' : 'library')}>
             <Plus size={18} /> <span>Añadir juego</span>
           </button>
           <NotificationBell />
