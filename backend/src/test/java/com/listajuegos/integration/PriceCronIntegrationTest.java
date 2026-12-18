@@ -7,7 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @TestPropertySource(properties = {
-        "app.prices.cron-token=token-de-prueba-para-el-cron",
+        "app.prices.cron-token=token-de-prueba-para-el-cron\\n",
         "app.prices.scheduler-enabled=true",
         "app.prices.refresh-cron=-"
 })

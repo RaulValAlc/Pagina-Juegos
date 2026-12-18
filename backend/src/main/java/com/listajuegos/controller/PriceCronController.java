@@ -33,7 +33,7 @@ public class PriceCronController {
     public PriceCronController(@Value("${app.prices.cron-token:}") String token,
                                ObjectProvider<PriceRefreshScheduler> scheduler,
                                @Qualifier("pricingExecutor") TaskExecutor executor) {
-        this.token = token == null || token.isBlank() ? null : token.getBytes(StandardCharsets.UTF_8);
+        this.token = token == null || token.isBlank() ? null : token.strip().getBytes(StandardCharsets.UTF_8);
         this.scheduler = scheduler;
         this.executor = executor;
     }

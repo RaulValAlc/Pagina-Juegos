@@ -22,6 +22,8 @@ jobs:
           TOKEN: ${{ secrets.PRICES_CRON_TOKEN }}
           BACKEND: https://pagina-juegos-al24.onrender.com
         run: |
+          # Al pegar el secreto es fácil colar un salto de línea, y entonces no coincide con el de Render.
+          TOKEN=$(printf '%s' "$TOKEN" | tr -d '[:space:]')
           if [ -z "$TOKEN" ]; then
             echo "::error::Falta el secreto PRICES_CRON_TOKEN"
             exit 1
@@ -32,4 +34,9 @@ jobs:
           code=$(curl -sS --max-time 60 -o /dev/null -w "%{http_code}" -X POST \
             -H "X-Cron-Token: $TOKEN" "$BACKEND/api/internal/refresh-prices")
           echo "Respuesta del backend: $code"
-          [ "$code" = "202" ]
+          case "$code" in
+            202) ;;
+            403) echo "::error::El secreto PRICES_CRON_TOKEN de GitHub no coincide con el de Render"; exit 1 ;;
+            404) echo "::error::Falta la variable PRICES_CRON_TOKEN en Render"; exit 1 ;;
+            *) echo "::error::El backend respondió $code"; exit 1 ;;
+          esac
